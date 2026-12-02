@@ -70,6 +70,25 @@
   </branding>
 
   <releases>
+    <release version="4.3.1" date="2026-12-02">
+      <description>
+        <p>
+          Signing no longer fails on PDF files whose catalog or page objects
+          carry a nonzero generation number. Such pages can now receive a
+          visible or invisible signature.
+        </p>
+        <p xml:lang="ru">
+          Подписание больше не ломается на PDF-файлах, в которых каталог или
+          страница имеют ненулевой номер поколения. Такие страницы теперь можно
+          подписать видимой или невидимой подписью.
+        </p>
+        <p xml:lang="hy">
+          Ստորագրումն այլևս չի ձախողվում այն PDF ֆայլերում, որոնց կատալոգը կամ
+          էջը ունեն ոչ զրոյական սերնդի համար։ Այդպիսի էջերն այժմ կարելի է
+          ստորագրել տեսանելի կամ անտեսանելի ստորագրությամբ։
+        </p>
+      </description>
+    </release>
     <release version="4.3.0" date="2026-11-16">
       <description>
         <p>
