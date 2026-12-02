@@ -153,8 +153,18 @@ jobs:
           # the lock is the patched one our own SOAP and TSL parsing uses. The
           # guard is armed again -- a 0.39 copy reappearing now fails the build.
           #
-          # Last checked: 2026-11-16
-          cargo audit --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0387
+          # RUSTSEC-2026-0620: wrong scalar multiplication in the AVX-512 backend
+          # of `curve25519-dalek` (4.1.3 here, via x509-verify -> ed25519-dalek).
+          # In 4.0-4.1.3 that backend is selected only when the crate is built
+          # with a nightly compiler; every build of this workspace uses stable
+          # (rust-toolchain.toml, CI, release.yml), so the serial/AVX2 backend
+          # runs and the bug is not compiled in. The worst case would also be a
+          # valid Ed25519 signature reported as invalid, not the reverse.
+          # The fix is curve25519-dalek 5.1, reachable only through a newer
+          # x509-verify, so it goes with the der-0.7 migration above (#126).
+          #
+          # Last checked: 2026-12-02
+          cargo audit --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0387 --ignore RUSTSEC-2026-0620
 
   dependency-review:
     name: Dependency Review
