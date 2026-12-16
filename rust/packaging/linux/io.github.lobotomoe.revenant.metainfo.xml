@@ -70,6 +70,27 @@
   </branding>
 
   <releases>
+    <release version="4.3.2" date="2026-12-17">
+      <description>
+        <p>
+          Documents signed with Revenant are accepted by e-request.am again.
+          The signature now covers the file exactly as the PDF standard
+          requires. Documents signed with earlier versions still verify.
+        </p>
+        <p xml:lang="ru">
+          Подписанные в Revenant документы снова принимает e-request.am.
+          Подпись теперь охватывает файл в точности так, как требует стандарт
+          PDF. Документы, подписанные прежними версиями, по-прежнему
+          проходят проверку.
+        </p>
+        <p xml:lang="hy">
+          Revenant-ով ստորագրված փաստաթղթերը կրկին ընդունվում են e-request.am-ում։
+          Ստորագրությունն այժմ ընդգրկում է ֆայլը ճիշտ այնպես, ինչպես պահանջում է
+          PDF ստանդարտը։ Նախկին տարբերակներով ստորագրված փաստաթղթերը
+          շարունակում են ստուգվել։
+        </p>
+      </description>
+    </release>
     <release version="4.3.1" date="2026-12-02">
       <description>
         <p>
