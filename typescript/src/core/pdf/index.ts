@@ -8,6 +8,7 @@ export {
   MIN_CMS_SIZE,
 } from "./asn1.js";
 export {
+  byterangeData,
   computeByterangeHash,
   insertCms,
   type PrepareOptions,

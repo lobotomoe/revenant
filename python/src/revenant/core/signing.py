@@ -23,9 +23,11 @@ from typing import TYPE_CHECKING
 from ..constants import DEFAULT_TIMEOUT_SOAP, PDF_MAGIC
 from ..errors import PDFError, RevenantError
 from .appearance import compute_optimal_height, compute_optimal_width, get_font
+from .cms_normalize import normalize_digest_algorithms
 from .pdf import (
     SIG_HEIGHT,
     SIG_WIDTH,
+    byterange_data,
     compute_byterange_hash,
     insert_cms,
     prepare_pdf_with_sig_field,
@@ -155,7 +157,7 @@ def sign_pdf_detached(
     _validate_pdf(pdf_bytes)
     cms_der = transport.sign_pdf_detached(pdf_bytes, username, password, timeout)
     check_response_over_content(cms_der, pdf_bytes, "sign_pdf_detached")
-    return cms_der
+    return normalize_digest_algorithms(cms_der)
 
 
 def sign_hash(
@@ -196,7 +198,7 @@ def sign_hash(
         )
     cms_der = transport.sign_hash(hash_bytes, username, password, timeout)
     check_response_over_digest(cms_der, hash_bytes, "sign_hash")
-    return cms_der
+    return normalize_digest_algorithms(cms_der)
 
 
 def sign_data(
@@ -210,7 +212,9 @@ def sign_data(
     Sign arbitrary data.
 
     The transport's server computes SHA-1 internally and returns a CMS/PKCS#7
-    signature with correct DigestAlgorithm and messageDigest attributes.
+    signature. The CoSign appliance labels its digest algorithm with the
+    signature OID; that is rewritten to the plain hash OID before returning
+    (see :mod:`revenant.core.cms_normalize`).
 
     Args:
         data_bytes: Raw data to sign (any size).
@@ -230,7 +234,7 @@ def sign_data(
         raise RevenantError("Cannot sign empty data.")
     cms_der = transport.sign_data(data_bytes, username, password, timeout)
     check_response_over_content(cms_der, data_bytes, "sign_data")
-    return cms_der
+    return normalize_digest_algorithms(cms_der)
 
 
 def sign_pdf_embedded(
@@ -320,11 +324,9 @@ def sign_pdf_embedded(
     )
     _logger.debug("Prepared PDF: %d bytes, hex_start=%d", len(prepared_pdf), hex_start)
 
-    # Step 2: Extract ByteRange data (everything except hex placeholder)
+    # Step 2: Extract ByteRange data (everything except the "<hex>" value)
     _logger.debug("Step 2: Extracting ByteRange data")
-    before = prepared_pdf[:hex_start]
-    after = prepared_pdf[hex_start + hex_len + 1 :]  # +1 for '>'
-    br_data = before + after
+    br_data = byterange_data(prepared_pdf, hex_start, hex_len)
     _logger.debug("ByteRange data: %d bytes", len(br_data))
 
     # Step 3: Send ByteRange data to transport for signing

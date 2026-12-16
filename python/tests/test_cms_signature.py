@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 
 from revenant.core.pdf import (
+    byterange_data,
     compute_byterange_hash,
     insert_cms,
     prepare_pdf_with_sig_field,
@@ -288,7 +289,7 @@ def test_malformed_signer_certificate_fails_closed(embedded: bool):
             stream.getvalue(),
             visible=False,
         )
-        signed_data = prepared[:hex_start] + prepared[hex_start + hex_len + 1 :]
+        signed_data = byterange_data(prepared, hex_start, hex_len)
         cms_der = _with_malformed_certificate_key_usage(_real_cms(signed_data))
         result = verify_embedded_signature(insert_cms(prepared, hex_start, hex_len, cms_der))
     else:
@@ -333,7 +334,7 @@ def test_embedded_accepts_genuine_cms_signature():
         stream.getvalue(),
         visible=False,
     )
-    signed_data = prepared[:hex_start] + prepared[hex_start + hex_len + 1 :]
+    signed_data = byterange_data(prepared, hex_start, hex_len)
     signed_pdf = insert_cms(prepared, hex_start, hex_len, _real_cms(signed_data))
 
     result = verify_embedded_signature(signed_pdf)
@@ -549,7 +550,7 @@ def _signed_pdf() -> bytes:
     stream = io.BytesIO()
     pdf.save(stream)
     prepared, hex_start, hex_len = prepare_pdf_with_sig_field(stream.getvalue(), visible=False)
-    signed_data = prepared[:hex_start] + prepared[hex_start + hex_len + 1 :]
+    signed_data = byterange_data(prepared, hex_start, hex_len)
     return insert_cms(prepared, hex_start, hex_len, _real_cms(signed_data))
 
 

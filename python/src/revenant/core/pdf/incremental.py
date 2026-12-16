@@ -234,8 +234,10 @@ def patch_byterange(full_pdf: bytes, original_len: int) -> tuple[bytes, int, int
     hex_end = hex_start + CMS_HEX_SIZE
 
     # Compute ByteRange values
-    br_before_len = hex_start
-    br_after_start = hex_end + 1  # +1 for closing ">"
+    # The gap is the whole "<hex>" value (ISO 32000-1 12.8.1); see
+    # builder.byterange_data, which must cover exactly these two ranges.
+    br_before_len = hex_start - 1  # up to, not including, the opening "<"
+    br_after_start = hex_end + 1
     br_after_len = len(full_pdf) - br_after_start
 
     byterange_value = (

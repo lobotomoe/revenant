@@ -464,7 +464,8 @@ pub fn verify_detached_signature(
 mod tests {
     use super::*;
     use crate::pdf::{
-        compute_byterange_hash, insert_cms, prepare_pdf_with_sig_field, PrepareOptions, PreparedPdf,
+        byterange_data, compute_byterange_hash, insert_cms, prepare_pdf_with_sig_field,
+        PrepareOptions, PreparedPdf,
     };
 
     const BLANK_LETTER: &[u8] = include_bytes!("testdata/blank_letter.pdf");
@@ -498,9 +499,7 @@ mod tests {
             contents_hex_len: hex_len,
         } = prepare_pdf_with_sig_field(BLANK_LETTER, &opts).unwrap();
         let hash = compute_byterange_hash(&prepared, hex_start, hex_len).unwrap();
-        let mut byterange = Vec::with_capacity(prepared.len().saturating_sub(hex_len + 1));
-        byterange.extend_from_slice(&prepared[..hex_start]);
-        byterange.extend_from_slice(&prepared[hex_start + hex_len + 1..]);
+        let byterange = byterange_data(&prepared, hex_start, hex_len).unwrap();
         let cms = make_cms(&byterange);
         let signed = insert_cms(&prepared, hex_start, hex_len, &cms).unwrap();
         (signed, hash)

@@ -374,8 +374,26 @@ def _collect_objects(
     return result
 
 
-def compute_byterange_hash(pdf_bytes: bytes, hex_start: int, hex_len: int) -> bytes:
-    """Compute SHA-1 hash of the ByteRange (everything except the Contents hex)."""
+def byterange_data(pdf_bytes: bytes, hex_start: int, hex_len: int) -> bytes:
+    """
+    Return the bytes a ``/ByteRange`` covers: the file without the Contents value.
+
+    ISO 32000-1 12.8.1 excludes the entire hexadecimal string, ``<`` and ``>``
+    with it. Revenant before 4.3.2 signed the ``<`` too, which strict
+    validators (e-request.am since its December 2026 rewrite) treat as an
+    unsigned document.
+
+    Args:
+        pdf_bytes: Prepared PDF.
+        hex_start: Offset of the first hex digit (one past the ``<``).
+        hex_len: Length of the hex placeholder.
+
+    Returns:
+        Everything before the ``<`` followed by everything after the ``>``.
+
+    Raises:
+        PDFError: If the range is out of bounds or not delimited by ``<``/``>``.
+    """
     end = hex_start + hex_len
     if hex_start <= 0 or end + 1 > len(pdf_bytes):
         raise PDFError(
@@ -386,12 +404,13 @@ def compute_byterange_hash(pdf_bytes: bytes, hex_start: int, hex_len: int) -> by
     if pdf_bytes[end : end + 1] != b">":
         raise PDFError("Malformed Contents field: expected '>' after hex data")
 
-    before = pdf_bytes[:hex_start]
-    after = pdf_bytes[end + 1 :]  # +1 for closing ">"
-    h = hashlib.sha1()
-    h.update(before)
-    h.update(after)
-    return h.digest()
+    return pdf_bytes[: hex_start - 1] + pdf_bytes[end + 1 :]
+
+
+def compute_byterange_hash(pdf_bytes: bytes, hex_start: int, hex_len: int) -> bytes:
+    """Compute the SHA-1 hash of :func:`byterange_data`."""
+    data = byterange_data(pdf_bytes, hex_start, hex_len)
+    return hashlib.sha1(data).digest()
 
 
 def insert_cms(pdf_bytes: bytes, hex_start: int, hex_len: int, cms_der: bytes) -> bytes:

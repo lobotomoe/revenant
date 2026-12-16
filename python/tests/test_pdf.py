@@ -5,6 +5,7 @@ Tests requiring pikepdf are skipped if it's not installed.
 """
 
 import hashlib
+import re
 from unittest.mock import patch
 
 import pytest
@@ -93,7 +94,7 @@ def test_insert_cms_exact_fit():
 
 
 def test_byterange_hash():
-    """Hash should cover everything except the hex region + closing '>'."""
+    """Hash covers everything except the whole "<hex>" value (ISO 32000-1 12.8.1)."""
     before = b"BEFORE<"
     hex_placeholder = b"0" * 20
     closing = b">"
@@ -105,8 +106,8 @@ def test_byterange_hash():
 
     h = compute_byterange_hash(pdf, hex_start, hex_len)
 
-    # Manual calculation: hash of everything except <hex...>
-    expected = hashlib.sha1(before + after).digest()
+    # Manual calculation: hash of everything except <hex...>, both delimiters included
+    expected = hashlib.sha1(b"BEFORE" + after).digest()
     assert h == expected
 
 
@@ -459,6 +460,17 @@ def test_prepare_and_verify_roundtrip():
     assert hex_len == CMS_HEX_SIZE
     assert len(prepared) > len(pdf_bytes)
 
+    # ISO 32000-1 12.8.1: the gap is the whole "<hex>" value and the second
+    # range runs to the end of the file.
+    ranges = list(re.finditer(BYTERANGE_PATTERN, prepared))
+    assert len(ranges) == 1
+    off1, len1, off2, len2 = (int(ranges[0].group(i)) for i in range(1, 5))
+    assert off1 == 0
+    assert prepared[len1 : len1 + 1] == b"<"
+    assert prepared[len1 + 1 : off2 - 1] == prepared[hex_start : hex_start + hex_len]
+    assert prepared[off2 - 1 : off2] == b">"
+    assert off2 + len2 == len(prepared)
+
     # Compute hash
     br_hash = compute_byterange_hash(prepared, hex_start, hex_len)
     assert len(br_hash) == 20  # SHA-1
@@ -671,7 +683,7 @@ def test_extract_cms_invalid_hex():
 
 
 def test_extract_cms_cosign_bracket_convention():
-    """Original cosign places '<' at len1 (outside chunk1), not at len1-1."""
+    """ISO 32000-1 places '<' at len1 (outside chunk1), not at len1-1."""
     # Cosign convention: chunk1 does NOT include '<'
     # chunk1 = pdf[0:100] = "X"*100, then "<" is at offset 100
     der_hex = "3003aabbcc"

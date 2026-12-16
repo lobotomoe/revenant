@@ -469,6 +469,85 @@ jobs:
       - name: Run tests
         run: cargo test --workspace
 
+  pades-interop:
+    # Each client signs the same PDF with the committed test signer and pyHanko,
+    # an implementation independent of ours, has to accept all three. Our own
+    # verifiers share our idea of the file layout: a ByteRange that signed the
+    # '<' of /Contents passed every one of them from 1.0 to 4.3.1.
+    name: PAdES Interop (pyHanko)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      REVENANT_INTEROP_OUT: ${{ github.workspace }}/interop
+
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Create the output directory
+        run: mkdir -p "$REVENANT_INTEROP_OUT"
+
+      - name: Install libdbus (Linux keyring backend)
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+
+      - name: Sign with the Rust client
+        working-directory: rust
+        run: cargo test -p revenant-sign-core --lib -- --ignored --exact signing::tests::write_pades_interop_artifact
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v4
+        with:
+          version: 10.33.4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: typescript/pnpm-lock.yaml
+
+      - name: Sign with the TypeScript client
+        working-directory: typescript
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec vitest run tests/pades-interop.test.ts
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Sign with the Python client
+        working-directory: python
+        run: |
+          pip install --require-hashes --no-deps -r ../.github/requirements/dev.txt
+          pip install --no-deps -e .
+          pytest --no-cov tests/test_pades_interop.py
+
+      - name: Validate all three with pyHanko
+        run: |
+          python -m venv /tmp/pyhanko
+          /tmp/pyhanko/bin/pip install --require-hashes -r .github/requirements/pades-interop.txt
+          test -f "$REVENANT_INTEROP_OUT/rust.pdf"
+          test -f "$REVENANT_INTEROP_OUT/typescript.pdf"
+          test -f "$REVENANT_INTEROP_OUT/python.pdf"
+          /tmp/pyhanko/bin/python python/scripts/validate_pades.py \
+            rust/crates/revenant-sign-core/src/pki/testdata/test_signer_cert.der \
+            "$REVENANT_INTEROP_OUT"/rust.pdf \
+            "$REVENANT_INTEROP_OUT"/typescript.pdf \
+            "$REVENANT_INTEROP_OUT"/python.pdf
+
   rs-msrv:
     name: Rust MSRV (1.88)
     runs-on: ubuntu-latest

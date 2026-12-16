@@ -148,7 +148,8 @@ pub(super) fn assemble_with_refs(
 pub struct PreparedPdf {
     /// The prepared PDF bytes.
     pub bytes: Vec<u8>,
-    /// Byte offset of the reserved `/Contents` hex placeholder.
+    /// Byte offset of the first hex digit of the reserved `/Contents` value
+    /// (one past its opening `<`).
     pub contents_hex_offset: usize,
     /// Length of the `/Contents` hex placeholder, in bytes.
     pub contents_hex_len: usize,
@@ -182,8 +183,10 @@ pub fn patch_byterange(mut full_pdf: Vec<u8>, original_len: usize) -> Result<Pre
         ));
     }
 
-    let br_before_len = hex_start;
-    let br_after_start = hex_end + 1; // +1 for the closing '>'
+    // The gap is the whole `<hex>` value (ISO 32000-1 12.8.1); see
+    // `builder::byterange_data`, which must cover exactly these two ranges.
+    let br_before_len = hex_start - 1; // up to, not including, the opening `<`
+    let br_after_start = hex_end + 1;
     let br_after_len = full_pdf.len() - br_after_start;
     let byterange_value = format!(
         "/ByteRange [{:>10} {:>10} {:>10} {:>10}]",
