@@ -195,11 +195,15 @@ jobs:
           # The last three arrive with the egui/eframe GUI stack: clipboard-win and
           # error-code are BSL-1.0 (permissive, OSI-approved); epaint_default_fonts
           # bundles fonts under OFL-1.1 / Ubuntu-font-1.0 (redistribution-friendly).
+          # The two PyPI packages are pulled in by pyHanko for the pades-interop
+          # job only and never ship: cffi is MIT-0, and aiohappyeyeballs is
+          # PSF-2.0, whose license text the scanner also reads as GPL-1.0+.
           allow-dependencies-licenses: >-
             pkg:cargo/dbus, pkg:cargo/libdbus-sys, pkg:cargo/rangemap,
             pkg:cargo/unicode-properties, pkg:cargo/stringprep,
             pkg:cargo/clipboard-win, pkg:cargo/error-code,
-            pkg:cargo/epaint_default_fonts
+            pkg:cargo/epaint_default_fonts,
+            pkg:pypi/cffi, pkg:pypi/aiohappyeyeballs
 
   typecheck:
     name: Type Check
