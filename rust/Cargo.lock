@@ -3810,7 +3810,7 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "revenant-sign"
-version = "4.3.1"
+version = "4.3.2"
 dependencies = [
  "clap",
  "env_logger",
@@ -3824,7 +3824,7 @@ dependencies = [
 
 [[package]]
 name = "revenant-sign-core"
-version = "4.3.1"
+version = "4.3.2"
 dependencies = [
  "base64",
  "cms",
@@ -3856,7 +3856,7 @@ dependencies = [
 
 [[package]]
 name = "revenant-sign-gui"
-version = "4.3.1"
+version = "4.3.2"
 dependencies = [
  "ab_glyph",
  "eframe",
@@ -3875,7 +3875,7 @@ dependencies = [
 
 [[package]]
 name = "revenant-sign-tls"
-version = "4.3.1"
+version = "4.3.2"
 dependencies = [
  "const-oid 0.9.6",
  "der",
@@ -4220,10 +4220,11 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash",
  "indexmap",
  "itoa",
  "memchr",

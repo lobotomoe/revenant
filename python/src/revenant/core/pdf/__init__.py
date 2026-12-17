@@ -1,7 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """PDF preparation, verification, and incremental update assembly."""
 
-from .builder import compute_byterange_hash, insert_cms, prepare_pdf_with_sig_field
+from .builder import (
+    byterange_data,
+    compute_byterange_hash,
+    insert_cms,
+    prepare_pdf_with_sig_field,
+)
 from .cms_extraction import (
     BYTERANGE_PATTERN,
     extract_cms_from_byterange,
@@ -67,6 +72,7 @@ __all__ = [
     "build_catalog_override",
     "build_page_override",
     "build_xref_and_trailer",
+    "byterange_data",
     "check_ltv_status",
     "compute_byterange_hash",
     "compute_sig_rect",

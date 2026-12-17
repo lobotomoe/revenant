@@ -350,9 +350,10 @@ export function patchByterange(
   const hexStart = contentsPos + contentsPrefixLen;
   const hexEnd = hexStart + CMS_HEX_SIZE;
 
-  // Compute ByteRange values
-  const brBeforeLen = hexStart;
-  const brAfterStart = hexEnd + 1; // +1 for closing ">"
+  // The gap is the whole "<hex>" value (ISO 32000-1 12.8.1); see
+  // builder.byterangeData, which must cover exactly these two ranges.
+  const brBeforeLen = hexStart - 1; // up to, not including, the opening "<"
+  const brAfterStart = hexEnd + 1;
   const brAfterLen = fullPdf.length - brAfterStart;
 
   const byterangeValue = new TextEncoder().encode(

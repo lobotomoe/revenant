@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.3.2] - 2026-12-17
+
+### Fixed
+
+- Signed PDFs are accepted by e-request.am again. Since its December 2026
+  update the site rejected every PDF signed by Revenant with "Not signed
+  electronically". Every earlier version wrote a `/ByteRange` that signed the
+  opening `<` of the signature value, where ISO 32000-1 12.8.1 excludes the
+  whole value, delimiters included. All three clients now write the standard
+  layout. Revenant still verifies files signed by earlier versions.
+- The signature from the EKENG signing service names `sha1WithRSAEncryption`
+  where a digest algorithm belongs. The clients now replace it with `sha1`
+  before embedding it. That field is not covered by the signature, and strict
+  verifiers such as pyHanko refuse the signature without the fix.
+
 ## [4.3.1] - 2026-12-02
 
 ### Fixed
@@ -840,7 +855,8 @@ entry point -- but their verification behaviour changes, as described below.
 - Pyright strict mode type checking with 0 errors
 - 96%+ test coverage (600+ tests)
 
-[Unreleased]: https://github.com/lobotomoe/revenant/compare/v4.3.1...HEAD
+[Unreleased]: https://github.com/lobotomoe/revenant/compare/v4.3.2...HEAD
+[4.3.2]: https://github.com/lobotomoe/revenant/compare/v4.3.1...v4.3.2
 [4.3.1]: https://github.com/lobotomoe/revenant/compare/v4.3.0...v4.3.1
 [4.3.0]: https://github.com/lobotomoe/revenant/compare/v4.2.0...v4.3.0
 [4.2.0]: https://github.com/lobotomoe/revenant/compare/v4.1.2...v4.2.0

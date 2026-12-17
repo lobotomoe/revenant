@@ -17,6 +17,7 @@ Pass ``--ess-only`` to update only the shared ESS CMS fixtures.
 Pass ``--identity-only`` to update only the signer-identity regression fixtures.
 Pass ``--aia-only`` to update only the AIA chain-building regression fixture.
 Pass ``--signer-only`` to update only the runtime test signer material.
+Pass ``--cosign-only`` to update only the CoSign appliance-shape CMS fixture.
 
 ``test_signer_key.der`` is a throwaway RSA key committed on purpose: the signing
 tests must produce real signatures over data computed during the test run, which
@@ -691,6 +692,95 @@ def write_test_signer_material() -> None:
     )
 
 
+COSIGN_QUIRK_CONTENT = b"revenant cosign digest quirk fixture"
+OID_SHA1_WITH_RSA = "1.2.840.113549.1.1.5"
+
+
+def build_cosign_quirk_cms() -> bytes:
+    """Build a CMS in the shape the EKENG CoSign appliance returns.
+
+    SHA-1 over four signed attributes (contentType, signingTime, messageDigest,
+    ESS signingCertificate v1), a signer-only certificate bag, detached content
+    ``COSIGN_QUIRK_CONTENT``, and the appliance's quirk: the signature OID
+    ``sha1WithRSAEncryption`` in both digest-algorithm fields. Signed by the
+    committed runtime test signer with a fixed signing time, so regenerating
+    it reproduces the same bytes.
+    """
+    cert_der = (OUT_DIR / "test_signer_cert.der").read_bytes()
+    key = serialization.load_der_private_key(
+        (OUT_DIR / "test_signer_key.der").read_bytes(), password=None
+    )
+    if not isinstance(key, rsa.RSAPrivateKey):
+        raise TypeError("test_signer_key.der is not an RSA key")
+    cert = ax509.Certificate.load(cert_der)
+    quirk = aalgos.DigestAlgorithm({"algorithm": OID_SHA1_WITH_RSA, "parameters": core.Null()})
+
+    signed_attrs = acms.CMSAttributes(
+        [
+            acms.CMSAttribute({"type": "content_type", "values": ["data"]}),
+            acms.CMSAttribute(
+                {
+                    "type": "signing_time",
+                    "values": [acms.Time({"utc_time": NOT_BEFORE})],
+                }
+            ),
+            acms.CMSAttribute(
+                {
+                    "type": "message_digest",
+                    "values": [_digest(COSIGN_QUIRK_CONTENT, hashes.SHA1())],
+                }
+            ),
+            acms.CMSAttribute(
+                {
+                    "type": OID_SIGNING_CERTIFICATE,
+                    "values": [
+                        core.Any(
+                            _SigningCertificate(
+                                {"certs": [{"cert_hash": _digest(cert_der, hashes.SHA1())}]}
+                            )
+                        )
+                    ],
+                }
+            ),
+        ]
+    )
+    signature_input = bytearray(signed_attrs.dump(force=True))
+    signature_input[0] = 0x31
+    signature = key.sign(bytes(signature_input), padding.PKCS1v15(), hashes.SHA1())
+
+    signer_info = acms.SignerInfo(
+        {
+            "version": "v1",
+            "sid": acms.SignerIdentifier(
+                {
+                    "issuer_and_serial_number": {
+                        "issuer": cert.issuer,
+                        "serial_number": cert.serial_number,
+                    }
+                }
+            ),
+            "digest_algorithm": quirk,
+            "signed_attrs": signed_attrs,
+            "signature_algorithm": {"algorithm": "rsassa_pkcs1v15", "parameters": core.Null()},
+            "signature": signature,
+        }
+    )
+    signed_data = acms.SignedData(
+        {
+            "version": "v1",
+            "digest_algorithms": [quirk],
+            "encap_content_info": {"content_type": "data"},
+            "certificates": [cert],
+            "signer_infos": [signer_info],
+        }
+    )
+    return acms.ContentInfo({"content_type": "signed_data", "content": signed_data}).dump()
+
+
+def write_cosign_quirk_fixture() -> None:
+    write("cms_cosign_digest_quirk.der", build_cosign_quirk_cms())
+
+
 def write_identity_hardening_fixtures() -> None:
     """Write CMS vectors for signer-certificate and identity regressions."""
     root, root_key = make_root_ca("Identity Test Root")
@@ -871,6 +961,7 @@ def main(*, ess_only: bool = False, identity_only: bool = False, aia_only: bool 
         )
         write_identity_hardening_fixtures()
         write_test_signer_material()
+        write_cosign_quirk_fixture()
 
 
 if __name__ == "__main__":
@@ -888,6 +979,11 @@ if __name__ == "__main__":
         help="write only the AIA chain-building regression fixture",
     )
     group.add_argument(
+        "--cosign-only",
+        action="store_true",
+        help="write only the CoSign appliance-shape CMS fixture",
+    )
+    group.add_argument(
         "--signer-only",
         action="store_true",
         help="write only the runtime test signer certificate and key",
@@ -895,6 +991,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.signer_only:
         write_test_signer_material()
+    elif args.cosign_only:
+        write_cosign_quirk_fixture()
     else:
         main(
             ess_only=args.ess_only,

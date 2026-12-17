@@ -17,7 +17,9 @@ import { DEFAULT_TIMEOUT_SOAP, PDF_MAGIC, SHA1_DIGEST_SIZE } from "../constants.
 import { PDFError, RevenantError } from "../errors.js";
 import type { SigningTransport } from "../network/protocol.js";
 import { computeOptimalHeight, computeOptimalWidth, getFont } from "./appearance/index.js";
+import { normalizeDigestAlgorithms } from "./cms-normalize.js";
 import {
+  byterangeData,
   computeByterangeHash,
   insertCms,
   type PrepareOptions,
@@ -63,7 +65,7 @@ export async function signPdfDetachedWithTransport(
   validatePdf(pdfBytes);
   const cmsDer = await transport.signPdfDetached(pdfBytes, username, password, timeout);
   await checkResponseOverContent(cmsDer, pdfBytes, "signPdfDetached");
-  return cmsDer;
+  return normalizeDigestAlgorithms(cmsDer);
 }
 
 // -- Hash signing -------------------------------------------------------------
@@ -97,7 +99,7 @@ export async function signHashWithTransport(
   }
   const cmsDer = await transport.signHash(hashBytes, username, password, timeout);
   await checkResponseOverDigest(cmsDer, hashBytes, "signHash");
-  return cmsDer;
+  return normalizeDigestAlgorithms(cmsDer);
 }
 
 // -- Data signing -------------------------------------------------------------
@@ -107,7 +109,9 @@ export async function signHashWithTransport(
  * SHA-1 internally. Low-level; production callers should prefer the
  * `signData` export from `revenant-sign` top-level.
  *
- * The response is verified against dataBytes before it is returned.
+ * The response is verified against dataBytes before it is returned, and the
+ * appliance's digest-algorithm quirk is rewritten to the plain hash OID
+ * (see `normalizeDigestAlgorithms`).
  *
  * @throws SigningResponseError if the response is not a signature over dataBytes.
  */
@@ -123,7 +127,7 @@ export async function signDataWithTransport(
   }
   const cmsDer = await transport.signData(dataBytes, username, password, timeout);
   await checkResponseOverContent(cmsDer, dataBytes, "signData");
-  return cmsDer;
+  return normalizeDigestAlgorithms(cmsDer);
 }
 
 // -- Embedded PDF signing -----------------------------------------------------
@@ -188,12 +192,8 @@ export async function signPdfEmbeddedWithTransport(
     hexLen,
   } = await preparePdfWithSigField(pdfBytes, prepareOpts);
 
-  // Step 2: Extract ByteRange data (everything except hex placeholder)
-  const before = preparedPdf.slice(0, hexStart);
-  const after = preparedPdf.slice(hexStart + hexLen + 1); // +1 for '>'
-  const brData = new Uint8Array(before.length + after.length);
-  brData.set(before, 0);
-  brData.set(after, before.length);
+  // Step 2: Extract ByteRange data (everything except the "<hex>" value)
+  const brData = byterangeData(preparedPdf, hexStart, hexLen);
 
   // Step 3: Send ByteRange data to transport for signing
   const cmsDer = await signDataWithTransport(brData, transport, username, password, timeout);

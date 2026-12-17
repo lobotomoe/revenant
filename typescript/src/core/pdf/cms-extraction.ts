@@ -98,16 +98,18 @@ export function extractCmsFromByterange(
 
   // ByteRange structure: [0 len1 off2 len2]
   // The hex signature sits between angle brackets in the gap between chunks.
-  // Two conventions exist for where the "<" bracket falls:
-  //   Revenant: "<" is at len1-1 (included in chunk1), hex starts at len1
-  //   Original cosign: "<" is at len1 (first byte of gap), hex starts at len1+1
-  // The ">" bracket is consistently at off2-1 in both conventions.
+  // Two layouts are in circulation:
+  //   ISO 32000-1 12.8.1 (Revenant 4.3.2+, CoSign): "<" is the first gap byte
+  //     at len1, hex starts at len1+1.
+  //   Revenant before 4.3.2: "<" is the last byte of chunk1 at len1-1, hex
+  //     starts at len1. Still read so those files keep verifying.
+  // The ">" is at off2-1 in both.
   let hexStart: number;
   if (pdfBytes[len1 - 1] === 0x3c) {
-    // Revenant convention: chunk1 includes "<"
+    // Revenant before 4.3.2: chunk1 includes "<"
     hexStart = len1;
   } else if (pdfBytes[len1] === 0x3c) {
-    // Original cosign convention: "<" is outside chunk1
+    // ISO 32000-1: "<" is outside chunk1
     hexStart = len1 + 1;
   } else {
     const prev = (pdfBytes[len1 - 1] ?? 0).toString(16);

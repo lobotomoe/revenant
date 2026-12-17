@@ -141,10 +141,11 @@ pub fn extract_cms_from_byterange(pdf_bytes: &[u8], len1: usize, off2: usize) ->
     }
 
     // The hex signature sits between angle brackets in the gap between chunks.
-    // Two conventions exist for where the '<' falls:
-    //   Revenant:        '<' is at len1-1 (included in chunk1), hex starts at len1
-    //   Original cosign: '<' is at len1 (first gap byte),       hex starts at len1+1
-    // The '>' is consistently at off2-1 in both.
+    // Two shapes exist for where the '<' falls:
+    //   Revenant < 4.3.2: '<' is at len1-1 (inside chunk1), hex starts at len1
+    //   ISO 32000-1:      '<' is at len1 (first gap byte),  hex starts at len1+1
+    // The first is off by one but still verifies, since it is what those files
+    // were signed over. The '>' is at off2-1 in both.
     let hex_start = if pdf_bytes.get(len1 - 1) == Some(&b'<') {
         len1
     } else if pdf_bytes.get(len1) == Some(&b'<') {
@@ -305,8 +306,8 @@ mod tests {
     }
 
     #[test]
-    fn extracts_cms_revenant_convention() {
-        // chunk1 includes the '<' (Revenant convention).
+    fn extracts_cms_legacy_revenant_shape() {
+        // chunk1 includes the '<' (Revenant before 4.3.2).
         let hex = padded_hex(&CMS, 40);
         let mut pdf = b"prefix<".to_vec();
         let head_len = pdf.len(); // '<' is the last byte, at head_len-1
@@ -319,8 +320,8 @@ mod tests {
     }
 
     #[test]
-    fn extracts_cms_original_cosign_convention() {
-        // '<' sits just outside chunk1 (original cosign convention).
+    fn extracts_cms_spec_shape() {
+        // '<' is the first gap byte (ISO 32000-1, and Revenant since 4.3.2).
         let hex = padded_hex(&CMS, 40);
         let mut pdf = b"prefix".to_vec();
         let len1 = pdf.len(); // '<' will be at index len1

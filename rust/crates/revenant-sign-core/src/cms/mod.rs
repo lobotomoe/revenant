@@ -14,6 +14,7 @@ mod digest;
 mod extraction;
 mod inspect;
 mod ltv;
+mod normalize;
 mod signature;
 
 use cms::content_info::ContentInfo;
@@ -30,6 +31,7 @@ pub use extraction::{
 };
 pub use inspect::{extract_signer_info, inspect_cms_blob, CmsInspection};
 pub use ltv::{check_ltv_status, LtvStatus, RevocationMaterial};
+pub use normalize::normalize_digest_algorithms;
 pub use signature::{
     has_signed_attributes, signer_certificate, verify_signer_signature, SignatureStatus,
 };

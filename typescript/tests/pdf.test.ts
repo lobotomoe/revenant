@@ -3,6 +3,7 @@
  * cms-extraction, cms-info, incremental updates, builder, render, and verify.
  */
 
+import { createHash } from "node:crypto";
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1559,6 +1560,27 @@ describe("computeByterangeHash", () => {
     expect(hash.length).toBe(20); // SHA-1 digest size
   });
 
+  it("leaves the whole <hex> value out of the ByteRange (ISO 32000-1 12.8.1)", async () => {
+    const pdfBytes = await createValidPdf();
+    const { pdf, hexStart, hexLen } = await preparePdfWithSigField(pdfBytes, { visible: false });
+    const ranges = findByteRanges(pdf);
+    expect(ranges).toHaveLength(1);
+    const [range] = ranges;
+    if (range === undefined) throw new Error("no ByteRange");
+    expect(range.off1).toBe(0);
+    expect(pdf[range.len1]).toBe(0x3c); // '<' is the first gap byte
+    expect(range.len1 + 1).toBe(hexStart);
+    expect(range.off2 - 1).toBe(hexStart + hexLen);
+    expect(pdf[range.off2 - 1]).toBe(0x3e); // '>' is the last gap byte
+    expect(range.off2 + range.len2).toBe(pdf.length);
+
+    const expected = createHash("sha1")
+      .update(pdf.subarray(0, range.len1))
+      .update(pdf.subarray(range.off2))
+      .digest();
+    expect(Buffer.from(computeByterangeHash(pdf, hexStart, hexLen))).toEqual(expected);
+  });
+
   it("throws on invalid hexStart (<=0)", async () => {
     const pdf = new Uint8Array(100);
     expect(() => computeByterangeHash(pdf, 0, 10)).toThrow(PDFError);
@@ -2132,7 +2154,7 @@ describe("extractCmsFromByterange (angle bracket errors)", () => {
   it("throws when closing angle bracket is missing", () => {
     const pdf = new Uint8Array(100);
     pdf.fill(0x41); // 'A' everywhere
-    // Set '<' at the expected opening position (Revenant convention)
+    // Set '<' at the expected opening position (Revenant before 4.3.2)
     pdf[9] = 0x3c; // '<'
     // But '>' is missing at position off2-1 = 49
     expect(() => extractCmsFromByterange(pdf, 10, 50)).toThrow(PDFError);
@@ -2140,7 +2162,7 @@ describe("extractCmsFromByterange (angle bracket errors)", () => {
   });
 
   it("accepts cosign bracket convention (< at len1)", () => {
-    // Original cosign: '<' at position len1 (outside chunk1)
+    // ISO 32000-1: '<' at position len1 (outside chunk1)
     // DER: 0x30 0x03 0xAA 0xBB 0xCC = 5 bytes = 10 hex chars
     const derHex = "3003aabbcc";
     const paddedHex = derHex + "0".repeat(20);

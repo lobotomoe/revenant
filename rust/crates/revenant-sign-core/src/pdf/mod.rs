@@ -18,7 +18,9 @@ mod reader;
 mod render;
 mod verify;
 
-pub use builder::{compute_byterange_hash, insert_cms, prepare_pdf_with_sig_field, PrepareOptions};
+pub use builder::{
+    byterange_data, compute_byterange_hash, insert_cms, prepare_pdf_with_sig_field, PrepareOptions,
+};
 pub use incremental::{
     assemble_incremental_update, build_xref_and_trailer, build_xref_stream, detect_xref_stream,
     find_root_obj_num, find_startxref_offset, patch_byterange, PreparedPdf, UpdatePlan,

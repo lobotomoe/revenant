@@ -179,13 +179,21 @@ export async function preparePdfWithSigField(
 }
 
 /**
- * Compute SHA-1 hash of the ByteRange (everything except the Contents hex).
+ * The bytes a `/ByteRange` covers: the whole file except the `/Contents`
+ * value, delimiters included.
+ *
+ * ISO 32000-1 12.8.1 excludes the entire hexadecimal string, `<` and `>` with
+ * it. Revenant before 4.3.2 signed the `<` too, which strict validators
+ * (e-request.am since its December 2026 rewrite) treat as an unsigned
+ * document.
+ *
+ * @param pdfBytes - Prepared PDF.
+ * @param hexStart - Offset of the first hex digit (one past the `<`).
+ * @param hexLen - Length of the hex placeholder.
+ * @returns Everything before the `<` followed by everything after the `>`.
+ * @throws PDFError if the range is out of bounds or not delimited by `<`/`>`.
  */
-export function computeByterangeHash(
-  pdfBytes: Uint8Array,
-  hexStart: number,
-  hexLen: number,
-): Uint8Array {
+export function byterangeData(pdfBytes: Uint8Array, hexStart: number, hexLen: number): Uint8Array {
   const end = hexStart + hexLen;
   if (hexStart <= 0 || end + 1 > pdfBytes.length) {
     throw new PDFError(
@@ -199,12 +207,24 @@ export function computeByterangeHash(
     throw new PDFError("Malformed Contents field: expected '>' after hex data");
   }
 
-  const before = pdfBytes.slice(0, hexStart);
-  const after = pdfBytes.slice(end + 1);
-  const hash = createHash("sha1");
-  hash.update(before);
-  hash.update(after);
-  return new Uint8Array(hash.digest());
+  const before = pdfBytes.subarray(0, hexStart - 1);
+  const after = pdfBytes.subarray(end + 1);
+  const data = new Uint8Array(before.length + after.length);
+  data.set(before, 0);
+  data.set(after, before.length);
+  return data;
+}
+
+/**
+ * Compute the SHA-1 hash of {@link byterangeData}.
+ */
+export function computeByterangeHash(
+  pdfBytes: Uint8Array,
+  hexStart: number,
+  hexLen: number,
+): Uint8Array {
+  const data = byterangeData(pdfBytes, hexStart, hexLen);
+  return new Uint8Array(createHash("sha1").update(data).digest());
 }
 
 /**

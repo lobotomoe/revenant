@@ -261,17 +261,20 @@ fn build_annots_list(existing: &[ObjRef], annot_num: u32) -> String {
     list
 }
 
-/// Compute the SHA-1 hash of the ByteRange (everything except the Contents hex).
+/// The bytes a `/ByteRange` covers: the whole file except the `/Contents`
+/// value, delimiters included.
+///
+/// ISO 32000-1 12.8.1 excludes the entire hexadecimal string, `<` and `>`
+/// with it, so the signed data is everything before the `<` followed by
+/// everything after the `>`. Revenant before 4.3.2 signed the `<` too, which
+/// strict validators (e-request.am since its December 2026 rewrite) treat as
+/// an unsigned document.
 ///
 /// # Errors
 ///
 /// Returns [`RevenantError::Pdf`] if the hex range is out of bounds or the
 /// `/Contents` field is not delimited by `<` and `>`.
-pub fn compute_byterange_hash(
-    pdf_bytes: &[u8],
-    hex_start: usize,
-    hex_len: usize,
-) -> Result<[u8; SHA1_LEN]> {
+pub fn byterange_data(pdf_bytes: &[u8], hex_start: usize, hex_len: usize) -> Result<Vec<u8>> {
     let Some(end) = hex_start.checked_add(hex_len) else {
         return Err(RevenantError::Pdf(format!(
             "Invalid hex range: start={hex_start}, len={hex_len} overflows pdf_size={}",
@@ -295,10 +298,27 @@ pub fn compute_byterange_hash(
         ));
     }
 
-    let mut hasher = Sha1::new();
-    hasher.update(&pdf_bytes[..hex_start]);
-    hasher.update(&pdf_bytes[end + 1..]);
-    Ok(hasher.finalize().into())
+    let before = &pdf_bytes[..hex_start - 1];
+    let after = &pdf_bytes[end + 1..];
+    let mut data = Vec::with_capacity(before.len() + after.len());
+    data.extend_from_slice(before);
+    data.extend_from_slice(after);
+    Ok(data)
+}
+
+/// Compute the SHA-1 hash of the [`byterange_data`].
+///
+/// # Errors
+///
+/// Returns [`RevenantError::Pdf`] under the same conditions as
+/// [`byterange_data`].
+pub fn compute_byterange_hash(
+    pdf_bytes: &[u8],
+    hex_start: usize,
+    hex_len: usize,
+) -> Result<[u8; SHA1_LEN]> {
+    let data = byterange_data(pdf_bytes, hex_start, hex_len)?;
+    Ok(Sha1::digest(&data).into())
 }
 
 /// Insert the CMS DER bytes as a hex string into the reserved `/Contents`.
@@ -381,7 +401,19 @@ mod tests {
         assert_eq!(reader.page_count(), expect_pages);
 
         // Exactly one ByteRange, and the reserved field is well-formed.
-        assert_eq!(find_byteranges(&prepared).unwrap().len(), 1);
+        let ranges = find_byteranges(&prepared).unwrap();
+        assert_eq!(ranges.len(), 1);
+        // ISO 32000-1 12.8.1: the gap is the whole `<hex>` value, delimiters
+        // included, and the second range runs to the end of the file.
+        let br = ranges[0];
+        assert_eq!(br.off1, 0);
+        assert_eq!(prepared[br.len1], b'<');
+        assert_eq!(
+            &prepared[br.len1 + 1..br.off2 - 1],
+            &prepared[hex_start..hex_start + hex_len]
+        );
+        assert_eq!(prepared[br.off2 - 1], b'>');
+        assert_eq!(br.off2 + br.len2, prepared.len());
         let hash_before = compute_byterange_hash(&prepared, hex_start, hex_len).unwrap();
 
         // Splice in the CMS; the byte range is unchanged by this.

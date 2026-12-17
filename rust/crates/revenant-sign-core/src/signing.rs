@@ -9,11 +9,13 @@
 use std::time::Duration;
 
 use crate::appearance::{compute_optimal_height, compute_optimal_width, get_font};
+use crate::cms::normalize_digest_algorithms;
 use crate::constants::{PDF_MAGIC, SHA1_DIGEST_SIZE};
 use crate::net::SigningTransport;
 use crate::pdf::{
-    compute_byterange_hash, insert_cms, prepare_pdf_with_sig_field, verify_embedded_signature,
-    PageSpec, Position, PrepareOptions, PreparedPdf, SIG_HEIGHT, SIG_WIDTH,
+    byterange_data, compute_byterange_hash, insert_cms, prepare_pdf_with_sig_field,
+    verify_embedded_signature, PageSpec, Position, PrepareOptions, PreparedPdf, SIG_HEIGHT,
+    SIG_WIDTH,
 };
 use crate::signing_response::{check_response_over_content, check_response_over_digest};
 use crate::{Result, RevenantError};
@@ -85,7 +87,8 @@ fn validate_pdf(pdf: &[u8]) -> Result<()> {
 /// Sign a PDF and return a detached CMS/PKCS#7 signature.
 ///
 /// The response is verified against the submitted bytes before it is returned:
-/// a signature nobody could check is not a result worth handing back.
+/// a signature nobody could check is not a result worth handing back. Its
+/// digest-algorithm OID is normalized as in [`sign_data`].
 ///
 /// # Errors
 ///
@@ -102,7 +105,7 @@ pub fn sign_pdf_detached(
     validate_pdf(pdf)?;
     let cms_der = transport.sign_pdf_detached(pdf, username, password, timeout)?;
     check_response_over_content(&cms_der, pdf, "sign_pdf_detached")?;
-    Ok(cms_der)
+    normalize_digest_algorithms(&cms_der)
 }
 
 /// Sign a pre-computed 20-byte SHA-1 hash.
@@ -113,7 +116,8 @@ pub fn sign_pdf_detached(
 /// kind yields a signature that can be attached to the document the hash came
 /// from, so the response is checked to be a genuine signature and a warning is
 /// logged when it does not bind the submitted digest. To sign a document, pass
-/// the document to [`sign_data`].
+/// the document to [`sign_data`]. The digest-algorithm OID is normalized as
+/// in [`sign_data`].
 ///
 /// # Errors
 ///
@@ -136,12 +140,14 @@ pub fn sign_hash(
     }
     let cms_der = transport.sign_hash(hash, username, password, timeout)?;
     check_response_over_digest(&cms_der, hash, "sign_hash")?;
-    Ok(cms_der)
+    normalize_digest_algorithms(&cms_der)
 }
 
 /// Sign arbitrary data; the server hashes it and returns a CMS/PKCS#7 signature.
 ///
-/// The response is verified against `data` before it is returned.
+/// The response is verified against `data` before it is returned, and the
+/// appliance's digest-algorithm quirk is rewritten to the plain hash OID
+/// ([`normalize_digest_algorithms`]).
 ///
 /// # Errors
 ///
@@ -160,7 +166,7 @@ pub fn sign_data(
     }
     let cms_der = transport.sign_data(data, username, password, timeout)?;
     check_response_over_content(&cms_der, data, "sign_data")?;
-    Ok(cms_der)
+    normalize_digest_algorithms(&cms_der)
 }
 
 /// Sign a PDF with an embedded signature (hash-then-sign around the appliance).
@@ -252,11 +258,8 @@ pub fn sign_pdf_embedded(
         contents_hex_len: hex_len,
     } = prepare_pdf_with_sig_field(pdf, &prepare_opts)?;
 
-    // Step 2: extract the ByteRange data (everything except the hex placeholder;
-    // +1 skips the closing '>').
-    let mut br_data = Vec::with_capacity(prepared.len().saturating_sub(hex_len + 1));
-    br_data.extend_from_slice(&prepared[..hex_start]);
-    br_data.extend_from_slice(&prepared[hex_start + hex_len + 1..]);
+    // Step 2: extract the ByteRange data (everything except the `<hex>` value).
+    let br_data = byterange_data(&prepared, hex_start, hex_len)?;
 
     // Step 3: sign the ByteRange data.
     let cms_der = sign_data(&br_data, transport, username, password, timeout)?;
@@ -346,6 +349,24 @@ mod tests {
         assert_eq!(find_byteranges(&signed).unwrap().len(), 1);
         let (signed_data, cms) = extract_signature_data(&signed).unwrap();
         assert_eq!(cms, sign_cms_detached(&signed_data));
+    }
+
+    /// Write a PDF signed by the test signer for the CI `pades-interop` job,
+    /// which checks it with pyHanko: an independent verifier, so a layout
+    /// mistake our own verifier shares (the pre-4.3.2 ByteRange) cannot pass.
+    #[test]
+    #[ignore = "writes an interop artifact; run by the CI pades-interop job"]
+    fn write_pades_interop_artifact() {
+        let dir = std::env::var_os("REVENANT_INTEROP_OUT")
+            .expect("set REVENANT_INTEROP_OUT to the directory for the signed PDF");
+        let opts = EmbeddedSignatureOptions {
+            name: Some("Interop Signer".to_owned()),
+            reason: "Interop".to_owned(),
+            ..Default::default()
+        };
+        let signed =
+            sign_pdf_embedded(BLANK_LETTER, &signer(), "u", "p", timeout(), &opts).unwrap();
+        std::fs::write(std::path::Path::new(&dir).join("rust.pdf"), signed).unwrap();
     }
 
     #[test]
