@@ -6,9 +6,13 @@ name: EKENG live signature check
 # appliance's answers or in the validator. Nightly rather than per PR because it
 # depends on two outside services and spends three real signing operations.
 #
-# Needs the `ekeng-live` environment with REVENANT_USER and REVENANT_PASS.
-# Nothing signed is uploaded: the PDFs and reports carry the signer's name,
-# national ID and email, and this repository is public.
+# Needs the `ekeng-live` environment with REVENANT_USER, REVENANT_PASS and
+# REVENANT_SIGNER_MASKS. The repository is public, and the signer's name,
+# national ID and email are in every signed PDF and report, so nothing signed is
+# uploaded. They also reach the log on one failure path: when post-sign
+# verification fails, all three clients put the certificate's CN and subject DN
+# in the error. REVENANT_SIGNER_MASKS holds those values one per line, and each
+# is masked before anything is signed.
 
 on:
   schedule:
@@ -92,6 +96,22 @@ jobs:
           echo '{"profile": "ekeng"}' > "$REVENANT_HOME/.revenant/config.json"
           python -c "import pikepdf, sys; pdf = pikepdf.new(); pdf.add_blank_page(page_size=(595, 842)); pdf.save(sys.argv[1])" \
             "$RUNNER_TEMP/blank.pdf"
+
+      - name: Mask the signer's identity
+        env:
+          SIGNER_MASKS: ${{ secrets.REVENANT_SIGNER_MASKS }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SIGNER_MASKS" ]; then
+            echo "::error::REVENANT_SIGNER_MASKS is empty; not signing with an unmasked log"
+            exit 1
+          fi
+          while IFS= read -r value; do
+            value="${value%$'\r'}"
+            if [ -n "$value" ]; then
+              echo "::add-mask::$value"
+            fi
+          done <<< "$SIGNER_MASKS"
 
       - name: Sign with all three clients
         env:
