@@ -1,0 +1,110 @@
+name: EKENG live signature check
+
+# Signs a blank PDF with each client against the live EKENG appliance and has
+# EKENG's public checker (ekeng.am sign_check) validate the result. It catches
+# what the offline pades-interop job cannot: a change on EKENG's side, in the
+# appliance's answers or in the validator. Nightly rather than per PR because it
+# depends on two outside services and spends three real signing operations.
+#
+# Needs the `ekeng-live` environment with REVENANT_USER and REVENANT_PASS.
+# Nothing signed is uploaded: the PDFs and reports carry the signer's name,
+# national ID and email, and this repository is public.
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ekeng-live
+  cancel-in-progress: false
+
+jobs:
+  live-check:
+    name: Sign live and validate at EKENG
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ekeng-live
+    permissions:
+      contents: read
+    env:
+      SIGNED_DIR: ${{ github.workspace }}/signed
+      REVENANT_HOME: ${{ github.workspace }}/../revenant-home
+
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install libdbus and poppler-utils
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config poppler-utils
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+
+      - name: Build the Rust CLI
+        working-directory: rust
+        run: cargo build --locked -p revenant-sign
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v4
+        with:
+          version: 10.33.4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: typescript/pnpm-lock.yaml
+
+      - name: Build the TypeScript CLI
+        working-directory: typescript
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install the Python client
+        working-directory: python
+        run: |
+          pip install --require-hashes --no-deps -r ../.github/requirements/dev.txt
+          pip install --no-deps -e .
+
+      - name: Prepare a blank PDF and the ekeng profile
+        run: |
+          mkdir -p "$SIGNED_DIR" "$REVENANT_HOME/.revenant"
+          echo '{"profile": "ekeng"}' > "$REVENANT_HOME/.revenant/config.json"
+          python -c "import pikepdf, sys; pdf = pikepdf.new(); pdf.add_blank_page(page_size=(595, 842)); pdf.save(sys.argv[1])" \
+            "$RUNNER_TEMP/blank.pdf"
+
+      - name: Sign with all three clients
+        env:
+          REVENANT_USER: ${{ secrets.REVENANT_USER }}
+          REVENANT_PASS: ${{ secrets.REVENANT_PASS }}
+        run: |
+          set -euo pipefail
+          export HOME="$REVENANT_HOME"
+          rust/target/debug/revenant sign "$RUNNER_TEMP/blank.pdf" -o "$SIGNED_DIR/rust.pdf"
+          node typescript/dist/cli.js sign "$RUNNER_TEMP/blank.pdf" -o "$SIGNED_DIR/typescript.pdf"
+          revenant sign "$RUNNER_TEMP/blank.pdf" -o "$SIGNED_DIR/python.pdf"
+
+      - name: Validate at EKENG
+        run: |
+          python python/scripts/ekeng_sign_check.py "$RUNNER_TEMP/reports" \
+            "$SIGNED_DIR/rust.pdf" "$SIGNED_DIR/typescript.pdf" "$SIGNED_DIR/python.pdf"
