@@ -82,9 +82,9 @@ def _build_soap_envelope(
 def build_sign_envelope(username: str, password: str, sig_type: str, data_b64: str) -> str:
     """Build SOAP envelope for signing a PDF document or arbitrary data.
 
-    NOTE: CoSign server validates MimeType and rejects non-PDF types.
-    Even for raw bytes (ByteRange chunk), the server requires
-    ``application/pdf``.
+    The appliance checks the declared MimeType, not the bytes: most types are
+    refused, ``application/pdf`` is accepted for any buffer, so a raw
+    ByteRange chunk is declared that way too. See docs/soap-api.md.
     """
     input_docs = (
         f'<Document><Base64Data MimeType="application/pdf">'

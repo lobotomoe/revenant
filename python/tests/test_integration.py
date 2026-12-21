@@ -126,7 +126,7 @@ def test_sign_hash_sha1():
 
 @requires_creds
 def test_sign_hash_different_hashes_produce_different_cms():
-    """Different hashes must produce different CMS (server signs our hash, not re-hashes)."""
+    """Different hashes must produce different CMS: the response depends on the digest sent."""
     h1 = hashlib.sha1(b"data one").digest()
     h2 = hashlib.sha1(b"data two").digest()
     cms1 = sign_hash(h1, TRANSPORT, USER, PASS, 120)

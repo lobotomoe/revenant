@@ -40,8 +40,10 @@ pub trait SigningTransport {
         timeout: Duration,
     ) -> Result<Vec<u8>>;
 
-    /// Sign a pre-computed hash. The server signs exactly the bytes provided
-    /// (it does not re-hash), returning a detached CMS/PKCS#7 signature.
+    /// Sign a pre-computed hash, returning a detached CMS/PKCS#7 signature.
+    /// What the service does with the digest is service-defined: the EKENG
+    /// appliance, asked without its hash-only flag, signs the digest bytes as
+    /// content. `signing::sign_hash` reports which one happened.
     ///
     /// # Errors
     ///

@@ -180,6 +180,39 @@ Not relevant for revenant — we control appearance locally in the PDF builder.
 The server returns `Success` and signs normally without including any
 configuration data in the response.
 
+The appliance's own WSDL ([`../wsdl_dss.xml`](../wsdl_dss.xml), identical to
+what `DSS.asmx?WSDL` served on 2026-12-22) lists `ConfIDEnum` only up to
+`XAdESTemplate`. IDs the SAPI 8.0 guide adds later, such as `PADESEnable` (58),
+are unknown to it: a request carrying one gets HTTP 500. None of the IDs it
+does know concern the CMS signed attributes.
+
+### SAPI Flags: hash-only and SHA-256 (2026-12-22)
+
+What the flags do on the wire is in
+[SOAP API: SAPI Flags](../soap-api.md#sapi-flags). Here is how the resulting
+PDFs fared. One unsent e-request draft was signed three ways through
+`api.sign`: as revenant does today (`sign_data`, the whole ByteRange goes to
+the appliance), and hash-only with SHA-1 (`Flags=1024`) and SHA-256
+(`Flags=17408`), where about 1 KB goes instead.
+
+| Check | `sign_data` (today) | Hash-only SHA-1 | Hash-only SHA-256 |
+|---|---|---|---|
+| pyHanko, default policy, signer as trust anchor | Refused: SHA-1 disallowed | Refused: SHA-1 disallowed | **Valid**, whole file |
+| pyHanko with SHA-1 allowed | Valid, whole file | Valid, whole file | Valid, whole file |
+| Appliance DssVerify | Valid, certificate OK | Valid, certificate OK | Valid, no certificate status reported |
+| e-request.am `upload/verify` | `valid: true` | `valid: true` | `valid: true` |
+| ekeng.am checker (EU DSS report) | `TOTAL_PASSED`, chain failure | as left, plus "signing-certificate is absent" | as left, plus "signing-certificate is absent" |
+| revenant's own verifier | Valid | Valid, notes no ESS certificate binding | Valid, notes no ESS certificate binding |
+
+e-request answered `file_mismatch` to a PDF signed from another document, so
+its `valid: true` is a real check against the draft. The tax portal was not
+tried. The signer certificate itself is signed by the CA with
+`sha1WithRSAEncryption`, so SHA-256 covers the document signature, not the
+chain. The trade-off of the hash-only path: the document never reaches the
+appliance and SHA-256 becomes possible, but the ESS `signingCertificate`
+attribute is gone, which PAdES baseline profiles require; revenant writes
+`/SubFilter /adbe.pkcs7.detached`, which does not.
+
 ### Complete SAPI operation inventory (2026-02-11)
 
 Exhaustive test of all operations from the SAPI 8.0 Developer's Guide.

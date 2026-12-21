@@ -84,8 +84,9 @@ fn build_soap_envelope(
 
 /// Build the envelope for signing a PDF or arbitrary data.
 ///
-/// The appliance validates `MimeType` and rejects non-PDF types, so even a raw
-/// ByteRange chunk is declared as `application/pdf`.
+/// The appliance checks the declared `MimeType`, not the bytes: most types are
+/// refused, `application/pdf` is accepted for any buffer, so a raw ByteRange
+/// chunk is declared that way too. See `docs/soap-api.md`.
 #[must_use]
 pub fn build_sign_envelope(
     username: &str,
