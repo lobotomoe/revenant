@@ -46,7 +46,9 @@ class SigningTransport(Protocol):
         """
         Sign a pre-computed hash via the remote service.
 
-        The server signs exactly the hash provided (does not re-hash).
+        What the service does with the digest is service-defined. The EKENG
+        appliance, asked without its hash-only flag, signs the digest bytes
+        as content; ``core.signing.sign_hash`` reports which one happened.
 
         Args:
             hash_bytes: Pre-computed hash (typically 20-byte SHA-1).

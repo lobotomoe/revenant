@@ -46,7 +46,7 @@ EKENG is configured as a built-in server profile in [`python/src/revenant/config
 
 Protocol and server-side limitations that affect all clients. For client-specific limitations, see [`python/README.md`](../python/README.md#known-limitations) or [`typescript/README.md`](../typescript/README.md).
 
-- **SHA-1 only** -- the server rejects SHA-256. SHA-1 is cryptographically broken (collision attacks are practical since 2017), but remains widely supported by PDF validators for legacy compatibility. This is a server-side limitation.
+- **SHA-1 signatures** -- revenant signs with SHA-1, which is cryptographically broken (collision attacks are practical since 2017) and refused by strict validators such as pyHanko's default policy. The EKENG appliance signs SHA-256 only in its hash-only mode, which drops the ESS `signingCertificate` attribute; revenant does not use it yet. See [soap-api.md](soap-api.md#sapi-flags).
 - **Non-standard CMS OIDs** -- the server returns `sha1WithRSAEncryption` as digestAlgorithm (wrong per RFC 5652). See [verification.md](verification.md).
 - **No timestamp (TSA)** -- the WSDL defines timestamp options but the server ignores them.
 - **Document size limit** -- 35 MB reliable, 36+ MB intermittent failures. See [soap-api.md](soap-api.md#document-size-limits).

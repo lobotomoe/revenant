@@ -596,6 +596,6 @@ Key points:
 
 ## Known limitations
 
-- **SHA-1 only** — the server rejects SHA-256. This is a server-side limitation.
+- **SHA-1 signatures** — the appliance signs SHA-256 only in a hash-only mode revenant does not use yet. See [`../docs/soap-api.md`](../docs/soap-api.md#sapi-flags).
 - **Non-standard CMS OIDs** — the server returns `sha1WithRSAEncryption` as digestAlgorithm (wrong per RFC 5652). See [`../docs/verification.md`](../docs/verification.md).
 - **No timestamp (TSA)** — the WSDL defines timestamp options but the server ignores them.

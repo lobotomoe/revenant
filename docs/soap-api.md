@@ -160,19 +160,23 @@ signature appearance, field placement, and reserved space sizing.
 
 ## Supported file formats
 
-Only PDF is accepted. Other MIME types return `"Bad Mime type"`:
+The server checks the `MimeType` attribute on `Base64Data`, not the bytes
+behind it. Most types return `"Bad Mime type"`:
 
 | Format | MIME type | Result |
 |--------|-----------|--------|
 | PDF | `application/pdf` | Accepted |
+| SAPI buffer | `application/octet-string` | Accepted (2026-12-22) |
 | Plain text | `text/plain` | Rejected (`Bad Mime type`) |
 | XML | `application/xml` | Rejected (`Bad Mime type`) |
 | Binary | `application/octet-stream` | Rejected (`Bad Mime type`) |
 | Image | `image/png` | Rejected (`Bad Mime type`) |
 | No MimeType attribute | (omitted) | Rejected (`Bad Mime type`) |
 
-The `MimeType` attribute on `Base64Data` is required and must be
-`application/pdf`.
+The `MimeType` attribute is required. `application/pdf` and
+`application/octet-string` are accepted; the latter is a non-standard
+string, not the standard `application/octet-stream`, which is refused.
+Neither is parsed: the server signs the bytes as a buffer either way.
 
 ## Embedded vs detached signatures
 
@@ -184,18 +188,18 @@ With `signature-field-create-sign`, the server returns a **full signed PDF**
 (or just the incremental tail if `ReturnPDFTailOnly=true`).
 `SAPISigFieldSettings` placement values are honored in this mode.
 
-The server also **supports `DocumentHash` input** (SHA-1 only) — this enables client-side embedded PDF signatures via the hash-then-sign workflow:
-
-1. Client prepares PDF with empty signature field and ByteRange
-2. Client computes SHA-1 of the ByteRange
-3. Client sends hash via `DocumentHash` -> server returns CMS
-4. Client inserts CMS into the reserved space
-
-See [embedded-signing.md](embedded-signing.md) for implementation details.
+The server also accepts **`DocumentHash` input**, but on its own that does
+not sign a pre-computed hash: the server treats the `DigestValue` as content,
+so the CMS `messageDigest` is SHA-1 of the submitted hash and the signature
+cannot be attached to the document the hash came from (measured 2026-12-22).
+That is why revenant sends the ByteRange content itself through `sign_data`;
+see [embedded-signing.md](embedded-signing.md). A genuine pre-computed-hash
+signature needs the SAPI hash-only flag; see [SAPI Flags](#sapi-flags).
 
 ### Hash algorithm support
 
-Only SHA-1 is accepted for `DocumentHash` signing:
+`DocumentHash` accepts only SHA-1 as its `DigestMethod`. SHA-256 signing is
+possible, but only through the SAPI flags below.
 
 | Algorithm URI | Result |
 |---------------|--------|
@@ -212,8 +216,38 @@ Only SHA-1 is accepted for `DocumentHash` signing:
 - The `DigestMethod` element can be omitted entirely — the server defaults
   to SHA-1 and signs whatever bytes are provided.
 - The server does **not validate digest length** — a 32-byte value (wrong
-  for SHA-1's 20 bytes) is accepted without error. The resulting CMS
-  signature will be invalid but the server does not reject it.
+  for SHA-1's 20 bytes) is accepted without error. Without the hash-only
+  flag the value is hashed as content anyway, so its length never matters.
+
+### SAPI Flags
+
+`<Flags>` in `OptionalInputs` (namespace `http://arx.com/SAPIWS/DSS/1.0`, an
+unsigned int) carries the SAPI signing flags documented in the *DocuSign
+Signature Appliance API Developer's Guide 8.0*, p. 362:
+`AR_SAPI_SIG_HASH_ONLY` = `0x400`, `AR_SAPI_SHA256_FLAG` = `0x4000`. Measured
+on the EKENG appliance on 2026-12-22, one SHA-1 or SHA-256 digest of the same
+payload per request:
+
+| Request | Result |
+|---------|--------|
+| `DocumentHash` (sha1), no flags | Signed as content: `messageDigest` = SHA1(digest) |
+| `octet-string` buffer holding the digest, no flags | Signed as content: same as above |
+| `DocumentHash` (sha1) + `Flags=1024` | Signed as the digest: `messageDigest` = digest |
+| `octet-string` + `Flags=1024` | Signed as the digest |
+| `application/pdf` + `Flags=1024` | Signed as the digest |
+| raw data + `Flags=16384` (SHA-256 only) | `Failed to sign buffer err 90030270` |
+| `DocumentHash` (sha256 URI) + `Flags=17408` | `Unsupported hash algorithm` |
+| `octet-string` SHA-256 digest + `Flags=17408` | **SHA-256 signature**: `messageDigest` = digest, RSA DigestInfo sha256 |
+
+With the hash-only flag the CMS has three signed attributes instead of four:
+the ESS `signingCertificate` attribute is missing (see
+[CMS signature structure](#cms-signature-structure)). It cannot be added on
+the client, because the signed attributes are covered by the signature, and
+no `ConfigurationValues` entry this appliance knows brings it back. A PDF
+signed this way (SHA-1 or SHA-256) was accepted by pyHanko, by the
+appliance's own DssVerify, by e-request.am and by EKENG's checker; see
+[ekeng](ekeng/README.md#sapi-flags-hash-only-and-sha-256-2026-12-22).
+revenant does not use these flags yet.
 
 ## Determinism
 
@@ -326,8 +360,8 @@ The CMS/PKCS#7 signature contains:
 |-------|-------|
 | Content type | `pkcs7-signedData` (1.2.840.113549.1.7.2) |
 | Version | 1 |
-| Digest algorithm | `sha1WithRSAEncryption` |
-| Signed attributes | `signingTime` (UTC), `messageDigest` |
+| Digest algorithm | `sha1WithRSAEncryption` (`sha256WithRSAEncryption` with the SHA-256 flag); see [verification.md](verification.md) |
+| Signed attributes | `contentType`, `signingTime` (UTC), `messageDigest`, ESS `signingCertificate`; the last is absent with the hash-only flag |
 | Certificate | Signer's X.509 cert (RSA 2048-bit) embedded |
 | eContent | Absent (detached signature) |
 
@@ -375,6 +409,7 @@ Settings tested with `urn:ietf:rfc:3369` (all ignored):
 | `EstimateSignatureSize` flag | Ignored (server signs normally) |
 | `ReturnPDFTailOnly` flag | Works with `signature-field-create-sign` (returns tail only); ignored with `urn:ietf:rfc:3369` |
 | `ConfigurationValues` query | Ignored (server signs normally) |
+| `ConfValueID` not in the appliance's WSDL (e.g. `PADESEnable`) | HTTP 500 |
 | Unsigned PDF + DssVerify (XMLDSig) | Success (zero signatures = all valid) |
 | Encrypted PDF + CMS sign | Accepted (server signs blindly) |
 | Encrypted PDF + XMLDSig sign | Rejected (`err 90034002`) |
